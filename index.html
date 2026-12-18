@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BUS SIMULATOR - Ugarte Europeo V - Humano</title>
+<style>
+  body{margin:0; overflow:hidden; font-family:sans-serif;}
+  #hud{position:absolute; top:10px; left:10px; background:white; padding:12px 16px; border-radius:16px; font-weight:bold; line-height:1.5; z-index:10;}
+  #msg{position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:#FFD93D; padding:16px 22px; border-radius:20px; font-weight:900; font-size:19px; display:none; z-index:20; text-align:center;}
+  #controls{position:absolute; bottom:12px; left:50%; transform:translateX(-50%); display:flex; gap:8px; width:100%; justify-content:center;}
+  button{padding:14px 16px; font-size:18px; border-radius:14px; border:none; background:white; font-weight:bold;}
+  #puertaBtn{background:#1E90FF; color:white;}
+</style>
+</head>
+<body>
+<div id="hud">
+  🚌 UGARTE EUROPEO V - SIMULADOR<br>
+  🧍 Pasajeros arriba: <span id="arriba">0</span> | ✅ Entregados: <span id="entregados">0</span><br>
+  🚏 Próxima: <span id="parada">Parada 1 - La Plata Centro</span><br>
+  ⏱️ <span id="vel">0</span> km/h | 🚪 <span id="estadoPuerta">CERRADA</span>
+</div>
+<div id="msg"></div>
+<div id="controls">
+  <button onclick="tecla('a')">◀️</button>
+  <button onclick="tecla('w')">⬆️ Gas</button>
+  <button onclick="tecla('s')">⬇️ Freno</button>
+  <button onclick="tecla('d')">▶️</button>
+  <button id="puertaBtn" onclick="togglePuerta()">🚪 PUERTA</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+let scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87CEEB);
+scene.fog = new THREE.Fog(0x87CEEB, 60, 220);
+let camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 1000);
+let renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+let sol = new THREE.DirectionalLight(0xffffff, 0.9); sol.position.set(20,40,20); scene.add(sol);
+
+// ===== CREAR PERSONA HUMANA =====
+function crearHumano(ropa=0x3366FF, piel=0xFFD8B0, pelo=0x2B1A12){
+  let g = new THREE.Group();
+  // Piernas
+  let piernaGeo = new THREE.BoxGeometry(0.18, 0.7, 0.18);
+  let pantalonMat = new THREE.MeshLambertMaterial({color:0x222222});
+  let p1 = new THREE.Mesh(piernaGeo, pantalonMat); p1.position.set(-0.15, 0.35, 0); g.add(p1);
+  let p2 = new THREE.Mesh(piernaGeo, pantalonMat); p2.position.set(0.15, 0.35, 0); g.add(p2);
+  // Torso - campera / remera
+  let torso = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.8, 0.35), new THREE.MeshLambertMaterial({color:ropa}));
+  torso.position.y = 1.1; g.add(torso);
+  // Brazos
+  let brazoGeo = new THREE.BoxGeometry(0.16, 0.7, 0.16);
+  let b1 = new THREE.Mesh(brazoGeo, new THREE.MeshLambertMaterial({color:ropa})); b1.position.set(-0.45, 1.1, 0); g.add(b1);
+  let b2 = new THREE.Mesh(brazoGeo, new THREE.MeshLambertMaterial({color:ropa})); b2.position.set(0.45, 1.1, 0); g.add(b2);
+  // Cabeza
+  let cabeza = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 14), new THREE.MeshLambertMaterial({color:piel}));
+  cabeza.position.y = 1.85; g.add(cabeza);
+  // Pelo
+  let peloM = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 14, 0, Math.PI*2, 0, Math.PI*0.55), new THREE.MeshLambertMaterial({color:pelo}));
+  peloM.position.y = 1.92; g.add(peloM);
+  // Ojos
+  let ojoGeo = new THREE.SphereGeometry(0.04, 8, 8);
+  let ojoMat = new THREE.MeshBasicMaterial({color:0x111111});
+  let o1 = new THREE.Mesh(ojoGeo, ojoMat); o1.position.set(-0.1, 1.88, 0.28); g.add(o1);
+  let o2 = new THREE.Mesh(ojoGeo, ojoMat); o2.position.set(0.1, 1.88, 0.28); g.add(o2);
+  return g;
+}
+
+// ===== CIUDAD LA PLATA =====
+let ciudad = new THREE.Group(); scene.add(ciudad);
+function crearCalle(x,z,w,h){
+  let c = new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshLambertMaterial({color:0x3a3a3a}));
+  c.rotation.x = -Math.PI/2; c.position.set(x,0.01,z); ciudad.add(c);
+  // Linea central
+  for(let i=0;i<w/8;i++){
+    let l = new THREE.Mesh(new THREE.PlaneGeometry(0.3,2.5), new THREE.MeshBasicMaterial({color:0xffffff}));
+    l.rotation.x=-Math.PI/2; l.position.set(x-w/2+i*8+4, 0.02, z); ciudad.add(l);
+  }
+}
+crearCalle(0,0,300,10); crearCalle(0,40,300,10); crearCalle(0,-40,300,10);
+crearCalle(0,0,10,120); crearCalle(40,0,10,120); crearCalle(-40,0,10,120);
+let pasto = new THREE.Mesh(new THREE.PlaneGeometry(400,400), new THREE.MeshLambertMaterial({color:0x7CB87C}));
+pasto.rotation.x=-Math.PI/2; pasto.position.y=-0.02; scene.add(pasto);
+// Veredas
+for(let z of [-40,0,40]){
+  let v = new THREE.Mesh(new THREE.PlaneGeometry(300,2), new THREE.MeshLambertMaterial({color:0xBBBBBB}));
+  v.rotation.x=-Math.PI/2; v.position.set(0,0.02,z+6); ciudad.add(v);
+}
+// Edificios
+let coloresEd=[0xE8E8E8,0xD9C6A5,0xC9D9E8,0xE8C9C9,0xD9E8C9];
+for(let x=-60;x<=60;x+=20){
+  for(let z=-60;z<=60;z+=20){
+    if(Math.abs(x)<15 && Math.abs(z)<15) continue;
+    if(Math.abs(x%40)<12) continue;
+    let h=5+Math.random()*12;
+    let b=new THREE.Mesh(new THREE.BoxGeometry(11,h,11), new THREE.MeshLambertMaterial({color:coloresEd[Math.floor(Math.random()*coloresEd.length)]}));
+    b.position.set(x,h/2,z); ciudad.add(b);
+    // Ventanas
+    for(let wy=2; wy<h; wy+=2){
+      for(let wx=-3; wx<=3; wx+=3){
+        let win=new THREE.Mesh(new THREE.PlaneGeometry(1.2,1), new THREE.MeshLambertMaterial({color:0x87CEEB}));
+        win.position.set(x+wx, wy, z+5.6); ciudad.add(win);
+      }
+    }
+  }
+}
+// Semáforos
+function crearSemaforo(x,z){
+  let poste=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,4), new THREE.MeshLambertMaterial({color:0x222222}));
+  poste.position.set(x,2,z); scene.add(poste);
+  let caja=new THREE.Mesh(new THREE.BoxGeometry(0.6,1.2,0.4), new THREE.MeshLambertMaterial({color:0x111111}));
+  caja.position.set(x,4.2,z); scene.add(caja);
+  let luz=new THREE.Mesh(new THREE.SphereGeometry(0.18,10,10), new THREE.MeshBasicMaterial({color:0x00FF00}));
+  luz.position.set(x,4.4,z+0.25); scene.add(luz);
+}
+crearSemaforo(6,6); crearSemaforo(-6,-6); crearSemaforo(46,6);
+
+// ===== PARADAS =====
+let paradas=[
+  {x:0, z:-30, nombre:"Parada 1 - La Plata Centro"},
+  {x:35, z:0, nombre:"Parada 2 - Diagonal 74"},
+  {x:0, z:35, nombre:"Parada 3 - Plaza Moreno"},
+  {x:-35, z:0, nombre:"Parada 4 - Terminal"},
+];
+let ropas=[0xFF4444,0x3366FF,0xFFAA00,0x00AA66,0x9933FF,0xFF66AA];
+let pieles=[0xFFD8B0,0xE8B88A,0xC68E5E,0xFFE0BD];
+let pelos=[0x111111,0x4A2C1A,0x8B5A2B,0x666666];
+paradas.forEach((p,i)=>{
+  let g=new THREE.Group();
+  let poste=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,4), new THREE.MeshLambertMaterial({color:0x333333}));
+  poste.position.y=2; g.add(poste);
+  let cartel=new THREE.Mesh(new THREE.BoxGeometry(2.6,1.0,0.15), new THREE.MeshLambertMaterial({color:0x0066CC}));
+  cartel.position.y=4.2; g.add(cartel);
+  let techoP=new THREE.Mesh(new THREE.BoxGeometry(3.5,0.2,2), new THREE.MeshLambertMaterial({color:0x888888}));
+  techoP.position.y=3.6; g.add(techoP);
+  g.position.set(p.x,0,p.z); ciudad.add(g);
+  p.gente=[];
+  for(let k=0;k<4;k++){
+    let hum = crearHumano(ropas[(i+k)%ropas.length], pieles[k%pieles.length], pelos[(i+k)%pelos.length]);
+    hum.position.set(p.x + (Math.random()*3-1.5), 0, p.z + 2.5 + Math.random()*1.5);
+    hum.rotation.y = Math.random()*Math.PI*2;
+    scene.add(hum); p.gente.push(hum);
+  }
+});
+
+// ===== UGARTE EUROPEO V - REAL =====
+let bus=new THREE.Group(); scene.add(bus);
+// Carrocería
+let cuerpo=new THREE.Mesh(new THREE.BoxGeometry(2.6,2.3,11.5), new THREE.MeshLambertMaterial({color:0xF2F2F2}));
+cuerpo.position.y=1.65; bus.add(cuerpo);
+// Franja azul empresa
+let franja=new THREE.Mesh(new THREE.BoxGeometry(2.65,0.5,11.6), new THREE.MeshLambertMaterial({color:0x0066CC}));
+franja.position.y=0.9; bus.add(franja);
+let franja2=new THREE.Mesh(new THREE.BoxGeometry(2.65,0.15,11.6), new THREE.MeshLambertMaterial({color:0xFFCC00}));
+franja2.position.y=1.25; bus.add(franja2);
+// Frente
+let frente=new THREE.Mesh(new THREE.BoxGeometry(2.6,2.1,1.0), new THREE.MeshLambertMaterial({color:0xF2F2F2}));
+frente.position.set(0,1.55,6.1); bus.add(frente);
+let parabrisas=new THREE.Mesh(new THREE.BoxGeometry(2.35,1.1,0.15), new THREE.MeshLambertMaterial({color:0x1A2A3A}));
+parabrisas.position.set(0,2.2,6.65); bus.add(parabrisas);
+let destinoCartel=new THREE.Mesh(new THREE.BoxGeometry(1.8,0.45,0.1), new THREE.MeshLambertMaterial({color:0x000000}));
+destinoCartel.position.set(0,2.95,6.65); bus.add(destinoCartel);
+// Paragolpe
+let paragolpe=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.4,0.3), new THREE.MeshLambertMaterial({color:0x333333}));
+paragolpe.position.set(0,0.55,6.65); bus.add(paragolpe);
+// Luces
+let luzGeo=new THREE.SphereGeometry(0.18,10,10);
+[-0.9,0.9].forEach(x=>{
+  let l=new THREE.Mesh(luzGeo, new THREE.MeshBasicMaterial({color:0xFFFFAA})); l.position.set(x,1.1,6.68); bus.add(l);
+});
+// Ventanas
+for(let i=-4.5;i<=4.5;i+=1.1){
+  let v=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.9,0.9), new THREE.MeshLambertMaterial({color:0x2A3A4A}));
+  v.position.set(1.32,2.1,i); bus.add(v);
+  let v2=v.clone(); v2.position.x=-1.32; bus.add(v2);
+}
+// Puerta delantera + trasera
+let puerta=new THREE.Mesh(new THREE.BoxGeometry(1.1,2.0,0.1), new THREE.MeshLambertMaterial({color:0xCCCCCC}));
+puerta.position.set(1.32,1.3,4.4); bus.add(puerta);
+let puerta2=puerta.clone(); puerta2.position.z=-2; bus.add(puerta2);
+// Espejos
+let espejoGeo=new THREE.BoxGeometry(0.15,0.4,0.25);
+let e1=new THREE.Mesh(espejoGeo, new THREE.MeshLambertMaterial({color:0x111111})); e1.position.set(1.5,2.6,5.9); bus.add(e1);
+let e2=e1.clone(); e2.position.x=-1.5; bus.add(e2);
+// Ruedas
+let ruedaGeo=new THREE.CylinderGeometry(0.58,0.58,0.4,20);
+let ruedaMat=new THREE.MeshLambertMaterial({color:0x111111});
+[[-1.3,-3.8],[1.3,-3.8],[-1.3,3.8],[1.3,3.8]].forEach(p=>{
+  let r=new THREE.Mesh(ruedaGeo,ruedaMat); r.rotation.z=Math.PI/2; r.position.set(p[0],0.58,p[1]); bus.add(r);
+  let llanta=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,0.42,16), new THREE.MeshLambertMaterial({color:0x999999}));
+  llanta.rotation.z=Math.PI/2; llanta.position.set(p[0],0.58,p[1]); bus.add(llanta);
+});
+// CHOFER HUMANO
+let chofer = crearHumano(0x0066CC, 0xFFD8B0, 0x111111);
+chofer.position.set(-0.7, 0.8, 5.2); chofer.rotation.y = Math.PI; bus.add(chofer);
+// Volante
+let volante = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 8, 20), new THREE.MeshLambertMaterial({color:0x111111}));
+volante.position.set(-0.7, 1.8, 5.6); bus.add(volante);
+// Pasajeros sentados adentro
+for(let i=0;i<4;i++){
+  let pas = crearHumano(ropas[i], pieles[i], pelos[i]);
+  pas.scale.set(0.9,0.9,0.9);
+  pas.position.set(0.5, 0.8, -3 + i*1.5);
+  bus.add(pas);
+}
+
+// ===== LÓGICA =====
+let vel=0, angulo=0, pasajerosArriba=4, entregados=0, puertaAbierta=false, paradaActual=0;
+let keys={};
+let msgEl=document.getElementById('msg');
+function mostrarMsg(t, tiempo=2200){ msgEl.textContent=t; msgEl.style.display='block'; setTimeout(()=>msgEl.style.display='none', tiempo); }
+function tecla(k){ keys[k]=true; setTimeout(()=>keys[k]=false, 200); }
+function togglePuerta(){
+  puertaAbierta=!puertaAbierta;
+  puerta.position.x = puertaAbierta ? 2.2 : 1.32;
+  puerta2.position.x = puertaAbierta ? -2.2 : -1.32;
+  document.getElementById('estadoPuerta').textContent = puertaAbierta ? 'ABIERTA' : 'CERRADA';
+  if(puertaAbierta) intentarSubir();
+}
+document.addEventListener('keydown', e=>{
+  let k=e.key.toLowerCase(); keys[k]=true;
+  if(k===' '){ e.preventDefault(); togglePuerta(); }
+  if(k==='r') location.reload();
+});
+document.addEventListener('keyup', e=> keys[e.key.toLowerCase()]=false);
+
+function intentarSubir(){
+  let p=paradas[paradaActual];
+  let dist=Math.hypot(bus.position.x-p.x, bus.position.z-p.z);
+  if(dist<8 && Math.abs(vel)<2){
+    if(p.gente.length>0){
+      let suben=p.gente.splice(0,p.gente.length);
+      suben.forEach(h=> scene.remove(h));
+      pasajerosArriba+=suben.length;
+      document.getElementById('arriba').textContent=pasajerosArriba;
+      mostrarMsg(`Subieron ${suben.length} pasajeros. Llevás ${pasajerosArriba}`);
+      paradaActual=(paradaActual+1)%paradas.length;
+      document.getElementById('parada').textContent=paradas[paradaActual].nombre;
+      if(paradaActual===0){
+        entregados+=pasajerosArriba; pasajerosArriba=4;
+        document.getElementById('entregados').textContent=entregados;
+        document.getElementById('arriba').textContent=pasajerosArriba;
+        mostrarMsg(`Vuelta completa! Entregaste ${entregados} pasajeros`,3000);
+        paradas.forEach((pp,idx)=>{
+          for(let k=0;k<4;k++){
+            let hum=crearHumano(ropas[(idx+k)%ropas.length], pieles[k%pieles.length], pelos[(idx+k)%pelos.length]);
+            hum.position.set(pp.x+(Math.random()*3-1.5),0,pp.z+2.5);
+            scene.add(hum); pp.gente.push(hum);
+          }
+        });
+      }
+    } else mostrarMsg('Parada vacía, andá a la siguiente');
+  } else if(dist>=8) mostrarMsg('Acercate más a la parada y frená!');
+  else mostrarMsg('Frená primero, vas muy rápido!');
+}
+
+bus.position.set(0,0,10);
+function animate(){
+  requestAnimationFrame(animate);
+  if(keys['w']||keys['arrowup']) vel=Math.min(vel+0.14,11);
+  else if(keys['s']||keys['arrowdown']) vel=Math.max(vel-0.28,-4);
+  else vel*=0.985;
+  if(keys['a']||keys['arrowleft']) angulo+=0.022*(vel>=0?1:-1);
+  if(keys['d']||keys['arrowright']) angulo-=0.022*(vel>=0?1:-1);
+  bus.rotation.y=angulo;
+  bus.position.x+=Math.sin(angulo)*vel*0.09;
+  bus.position.z+=Math.cos(angulo)*vel*0.09;
+  bus.position.x=Math.max(-62,Math.min(62,bus.position.x));
+  bus.position.z=Math.max(-62,Math.min(62,bus.position.z));
+  document.getElementById('vel').textContent=Math.round(Math.abs(vel)*6);
+  let camX=bus.position.x-Math.sin(angulo)*13;
+  let camZ=bus.position.z-Math.cos(angulo)*13;
+  camera.position.lerp(new THREE.Vector3(camX,7.5,camZ),0.08);
+  camera.lookAt(bus.position.x,2,bus.position.z);
+  renderer.render(scene,camera);
+}
+animate();
+mostrarMsg('Bienvenido chofer! Andá a Parada 1, frená y abrí la puerta con ESPACIO',4000);
+</script>
+</body>
+</html>
